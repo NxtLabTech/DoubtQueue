@@ -6,6 +6,7 @@ use DoubtQueue\Controller\DoubtController;
 use DoubtQueue\Controller\SessionController;
 use DoubtQueue\Database;
 use DoubtQueue\DatabaseSetup;
+use DoubtQueue\Exception\DuplicateActiveDoubtException;
 use DoubtQueue\Exception\NotFoundException;
 use DoubtQueue\Exception\SessionClosedException;
 use DoubtQueue\Exception\ValidationException;
@@ -57,6 +58,8 @@ try {
 } catch (ValidationException $e) {
     $response = Response::error(400, $e->getMessage());
 } catch (SessionClosedException $e) {
+    $response = Response::error(409, $e->getMessage());
+} catch (DuplicateActiveDoubtException $e) {
     $response = Response::error(409, $e->getMessage());
 } catch (Throwable $e) {
     error_log((string) $e);

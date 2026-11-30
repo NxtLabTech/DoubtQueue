@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DoubtQueue\Service;
 
+use DoubtQueue\Exception\DuplicateActiveDoubtException;
 use DoubtQueue\Exception\NotFoundException;
 use DoubtQueue\Exception\SessionClosedException;
 use DoubtQueue\Exception\ValidationException;
@@ -30,6 +31,12 @@ class DoubtService
 
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             throw new ValidationException('student_email must be a valid email address');
+        }
+
+        if ($this->doubts->findActiveBySessionAndEmail($sessionId, $email) !== null) {
+            throw new DuplicateActiveDoubtException(
+                'You are already in the queue for this session'
+            );
         }
 
         $doubt = $this->doubts->save(
