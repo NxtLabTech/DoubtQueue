@@ -47,6 +47,19 @@ class DoubtRepository
         return array_map([$this, 'format'], $stmt->fetchAll());
     }
 
+    public function findActiveBySessionAndEmail(int $sessionId, string $studentEmail): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT * FROM doubts
+             WHERE session_id = ? AND LOWER(student_email) = LOWER(?) AND status IN ('WAITING', 'IN_PROGRESS')
+             ORDER BY created_at ASC, id ASC LIMIT 1"
+        );
+        $stmt->execute([$sessionId, $studentEmail]);
+        $row = $stmt->fetch();
+
+        return $row === false ? null : $this->format($row);
+    }
+
     public function findOldestWaiting(int $sessionId): ?array
     {
         $stmt = $this->pdo->prepare(
