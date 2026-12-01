@@ -176,6 +176,7 @@ void main() {
     });
 
     test('falls back to default grey style for unknown status', () {
+      expectFallbackStyle(statusStyleFor('PAUSED'), 'PAUSED');
       expectFallbackStyle(statusStyleFor('CANCELLED'), 'CANCELLED');
     });
 
@@ -200,6 +201,14 @@ void main() {
           expect(tester.takeException(), isNull);
           final badgeFinder = find.byType(StatusBadge);
           expect(badgeFinder, findsOneWidget);
+          expect(
+            find.descendant(of: badgeFinder, matching: find.byType(Icon)),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: badgeFinder, matching: find.byType(Text)),
+            findsOneWidget,
+          );
           expect(find.text(expected.label), findsOneWidget);
           expect(find.byIcon(expected.icon), findsOneWidget);
 
@@ -274,13 +283,22 @@ void main() {
     testWidgets('renders unknown status using raw text and fallback styling', (
       tester,
     ) async {
-      await pumpBadge(tester, 'PENDING');
+      await pumpBadge(tester, 'PAUSED');
 
       expect(tester.takeException(), isNull);
+      final badgeFinder = find.byType(StatusBadge);
+      expect(
+        find.descendant(of: badgeFinder, matching: find.byType(Icon)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: badgeFinder, matching: find.byType(Text)),
+        findsOneWidget,
+      );
       expectBadgeAppearance(
         tester,
-        find.byType(StatusBadge),
-        label: 'PENDING',
+        badgeFinder,
+        label: 'PAUSED',
         icon: Icons.help_outline,
         background: Colors.grey.shade200,
         textColor: Colors.grey.shade800,
