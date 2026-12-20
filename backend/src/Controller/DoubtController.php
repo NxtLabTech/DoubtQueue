@@ -24,6 +24,11 @@ class DoubtController
         return new Response(200, $this->doubts->queue($params['id']));
     }
 
+    public function current(Request $request, array $params): Response
+    {
+        return new Response(200, $this->doubts->current($params['id']));
+    }
+
     public function next(Request $request, array $params): Response
     {
         return new Response(200, $this->doubts->next($params['id']));

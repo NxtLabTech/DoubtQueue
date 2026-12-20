@@ -35,4 +35,9 @@ class SessionController
     {
         return new Response(200, $this->sessions->close($params['id']));
     }
+
+    public function verifyMentorAccess(Request $request, array $params): Response
+    {
+        return new Response(200, ['authenticated' => true]);
+    }
 }

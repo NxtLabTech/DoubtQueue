@@ -30,11 +30,23 @@ class Database
             $path = dirname(__DIR__) . '/' . $path;
         }
 
+        $directory = dirname($path);
+        if (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory)) {
+            throw new \RuntimeException("Unable to create SQLite directory: $directory");
+        }
+
         return self::sqlite('sqlite:' . $path);
     }
 
     private static function connectMysql(): PDO
     {
+        $username = getenv('DB_USERNAME');
+        $password = getenv('DB_PASSWORD');
+        if ($username === false || $username === '' || $password === false) {
+            throw new \RuntimeException(
+                'DB_USERNAME and DB_PASSWORD must be configured when DB_DRIVER=mysql'
+            );
+        }
         $dsn = sprintf(
             'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
             Config::get('DB_HOST', '127.0.0.1'),
@@ -44,8 +56,8 @@ class Database
 
         return self::configure(new PDO(
             $dsn,
-            Config::get('DB_USERNAME', 'root'),
-            Config::get('DB_PASSWORD', 'root')
+            $username,
+            $password
         ));
     }
 
@@ -53,6 +65,10 @@ class Database
     {
         $pdo = self::configure(new PDO($dsn));
         $pdo->exec('PRAGMA foreign_keys = ON');
+        $pdo->exec('PRAGMA busy_timeout = 5000');
+        if ($dsn !== 'sqlite::memory:') {
+            $pdo->exec('PRAGMA journal_mode = WAL');
+        }
 
         return $pdo;
     }
