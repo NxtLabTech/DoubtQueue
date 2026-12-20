@@ -1,7 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val releaseKeyPropertiesFile = rootProject.file("key.properties")
+val releaseKeyProperties = Properties()
+if (releaseKeyPropertiesFile.exists()) {
+    releaseKeyPropertiesFile.inputStream().use { input ->
+        releaseKeyProperties.load(input)
+    }
 }
 
 android {
@@ -29,11 +39,42 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseKeyPropertiesFile.exists()) {
+            create("release") {
+                val requiredProperties = listOf(
+                    "storeFile",
+                    "storePassword",
+                    "keyAlias",
+                    "keyPassword",
+                )
+                val missingProperties = requiredProperties.filter {
+                    releaseKeyProperties.getProperty(it).isNullOrBlank()
+                }
+                require(missingProperties.isEmpty()) {
+                    "Missing ${missingProperties.joinToString()} in app/android/key.properties"
+                }
+
+                keyAlias = requireNotNull(releaseKeyProperties.getProperty("keyAlias"))
+                keyPassword = requireNotNull(releaseKeyProperties.getProperty("keyPassword"))
+                storePassword = requireNotNull(releaseKeyProperties.getProperty("storePassword"))
+                storeFile = rootProject.file(
+                    requireNotNull(releaseKeyProperties.getProperty("storeFile")),
+                )
+                require(storeFile?.isFile == true) {
+                    "The keystore specified in app/android/key.properties does not exist"
+                }
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKeyPropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
         }
     }
 }
