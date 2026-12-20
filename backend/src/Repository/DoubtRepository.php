@@ -59,6 +59,34 @@ class DoubtRepository
         return $row === false ? null : $this->format($row);
     }
 
+    public function findInProgress(int $sessionId): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT * FROM doubts WHERE session_id = ? AND status = 'IN_PROGRESS' ORDER BY id ASC LIMIT 1"
+        );
+        $stmt->execute([$sessionId]);
+        $row = $stmt->fetch();
+
+        return $row === false ? null : $this->format($row);
+    }
+
+    public function findWaitingWithPositions(int $sessionId): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT * FROM doubts WHERE session_id = ? AND status = 'WAITING'
+             ORDER BY created_at ASC, id ASC"
+        );
+        $stmt->execute([$sessionId]);
+
+        $rows = array_map([$this, 'format'], $stmt->fetchAll());
+        foreach ($rows as $index => &$row) {
+            $row['position'] = $index + 1;
+        }
+        unset($row);
+
+        return $rows;
+    }
+
     public function position(array $doubt): int
     {
         $stmt = $this->pdo->prepare(
@@ -71,16 +99,35 @@ class DoubtRepository
         return (int) $stmt->fetchColumn() + 1;
     }
 
-    public function markStarted(int $id, string $startedAt): void
+    public function markStarted(int $id, string $startedAt): bool
     {
-        $this->pdo->prepare('UPDATE doubts SET status = ?, started_at = ? WHERE id = ?')
-            ->execute(['IN_PROGRESS', $startedAt, $id]);
+        $stmt = $this->pdo->prepare(
+            "UPDATE doubts SET status = 'IN_PROGRESS', started_at = ?
+             WHERE id = ? AND status = 'WAITING'"
+        );
+        $stmt->execute([$startedAt, $id]);
+
+        return $stmt->rowCount() === 1;
     }
 
-    public function markFinished(int $id, string $status, string $finishedAt): void
+    public function markFinished(int $id, string $status, string $finishedAt): bool
     {
-        $this->pdo->prepare('UPDATE doubts SET status = ?, finished_at = ? WHERE id = ?')
+        $stmt = $this->pdo->prepare(
+            "UPDATE doubts SET status = ?, finished_at = ?
+             WHERE id = ? AND status = 'IN_PROGRESS'"
+        );
+        $stmt
             ->execute([$status, $finishedAt, $id]);
+
+        return $stmt->rowCount() === 1;
+    }
+
+    public function markUnfinishedAsSkipped(int $sessionId, string $finishedAt): void
+    {
+        $this->pdo->prepare(
+            "UPDATE doubts SET status = 'SKIPPED', finished_at = ?
+             WHERE session_id = ? AND status IN ('WAITING', 'IN_PROGRESS')"
+        )->execute([$finishedAt, $sessionId]);
     }
 
     public function countByStatus(int $sessionId): array
@@ -92,6 +139,11 @@ class DoubtRepository
     }
 
     private function format(array $row): array
+    {
+        return self::formatRow($row);
+    }
+
+    private static function formatRow(array $row): array
     {
         $row['id'] = (int) $row['id'];
         $row['session_id'] = (int) $row['session_id'];

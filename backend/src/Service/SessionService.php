@@ -7,18 +7,21 @@ namespace DoubtQueue\Service;
 use DoubtQueue\Exception\NotFoundException;
 use DoubtQueue\Exception\ValidationException;
 use DoubtQueue\Model\SessionStatus;
+use DoubtQueue\Repository\DoubtRepository;
 use DoubtQueue\Repository\SessionRepository;
 
 class SessionService
 {
-    public function __construct(private SessionRepository $sessions)
-    {
+    public function __construct(
+        private SessionRepository $sessions,
+        private DoubtRepository $doubts
+    ) {
     }
 
     public function create(array $data): array
     {
-        $title = $this->requiredText($data, 'title');
-        $mentorName = $this->requiredText($data, 'mentor_name');
+        $title = TextValidator::required($data, 'title', 255);
+        $mentorName = TextValidator::required($data, 'mentor_name', 255);
 
         return $this->sessions->create($title, $mentorName, SessionStatus::Open->value, gmdate('Y-m-d H:i:s'));
     }
@@ -45,28 +48,20 @@ class SessionService
 
     public function close(int $id): array
     {
-        $session = $this->get($id);
+        $this->sessions->transaction(function () use ($id): void {
+            $session = $this->sessions->lock($id);
+            if ($session === null) {
+                throw new NotFoundException("Session with id $id not found");
+            }
+            if ($session['status'] !== SessionStatus::Open->value) {
+                return;
+            }
 
-        if ($session['status'] === SessionStatus::Open->value) {
-            $this->sessions->close($id, gmdate('Y-m-d H:i:s'));
-        }
-
+            $now = gmdate('Y-m-d H:i:s');
+            $this->sessions->close($id, $now);
+            $this->doubts->markUnfinishedAsSkipped($id, $now);
+        });
         return $this->get($id);
     }
 
-    private function requiredText(array $data, string $field): string
-    {
-        $value = $data[$field] ?? null;
-        $value = is_string($value) ? trim($value) : '';
-
-        if ($value === '') {
-            throw new ValidationException("$field is required");
-        }
-
-        if (mb_strlen($value) > 255) {
-            throw new ValidationException("$field must be 255 characters or fewer");
-        }
-
-        return $value;
-    }
 }

@@ -52,6 +52,34 @@ class SessionRepository
             ->execute(['CLOSED', $closedAt, $id]);
     }
 
+    public function transaction(callable $operation): mixed
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $result = $operation();
+            $this->pdo->commit();
+            return $result;
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public function lock(int $id): ?array
+    {
+        if ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $stmt = $this->pdo->prepare('SELECT id FROM sessions WHERE id = ? FOR UPDATE');
+            $stmt->execute([$id]);
+        } else {
+            $stmt = $this->pdo->prepare('UPDATE sessions SET status = status WHERE id = ?');
+            $stmt->execute([$id]);
+        }
+
+        return $this->find($id);
+    }
+
     private function format(array $row): array
     {
         $row['id'] = (int) $row['id'];

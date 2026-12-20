@@ -7,6 +7,7 @@ namespace DoubtQueue\Tests\Service;
 use DoubtQueue\Database;
 use DoubtQueue\DatabaseSetup;
 use DoubtQueue\Exception\ValidationException;
+use DoubtQueue\Repository\DoubtRepository;
 use DoubtQueue\Repository\SessionRepository;
 use DoubtQueue\Service\SessionService;
 use PHPUnit\Framework\TestCase;
@@ -14,13 +15,16 @@ use PHPUnit\Framework\TestCase;
 class SessionServiceTest extends TestCase
 {
     private SessionService $sessions;
+    private DoubtRepository $doubts;
 
     protected function setUp(): void
     {
         $pdo = Database::memory();
         (new DatabaseSetup($pdo))->createTables();
 
-        $this->sessions = new SessionService(new SessionRepository($pdo));
+        $sessionRepository = new SessionRepository($pdo);
+        $this->doubts = new DoubtRepository($pdo);
+        $this->sessions = new SessionService($sessionRepository, $this->doubts);
     }
 
     public function testCreatingSessionWorks(): void
@@ -49,6 +53,45 @@ class SessionServiceTest extends TestCase
 
         $this->assertSame('CLOSED', $closed['status']);
         $this->assertNotNull($closed['closed_at']);
+    }
+
+    public function testClosingSessionSkipsWaitingDoubts(): void
+    {
+        $session = $this->sessions->create(['title' => 'PHP Basics', 'mentor_name' => 'Priya']);
+        $doubt = $this->doubts->save(
+            $session['id'],
+            'Asha',
+            'asha@example.com',
+            'Arrays',
+            'How do loops work?',
+            '2026-01-01 10:00:00'
+        );
+
+        $this->sessions->close($session['id']);
+        $updated = $this->doubts->find($doubt['id']);
+
+        $this->assertSame('SKIPPED', $updated['status']);
+        $this->assertNotNull($updated['finished_at']);
+    }
+
+    public function testClosingSessionSkipsInProgressDoubt(): void
+    {
+        $session = $this->sessions->create(['title' => 'PHP Basics', 'mentor_name' => 'Priya']);
+        $doubt = $this->doubts->save(
+            $session['id'],
+            'Asha',
+            'asha@example.com',
+            'Arrays',
+            'How do loops work?',
+            '2026-01-01 10:00:00'
+        );
+        $this->doubts->markStarted($doubt['id'], '2026-01-01 10:01:00');
+
+        $this->sessions->close($session['id']);
+        $updated = $this->doubts->find($doubt['id']);
+
+        $this->assertSame('SKIPPED', $updated['status']);
+        $this->assertNotNull($updated['finished_at']);
     }
 
     public function testListFiltersByStatus(): void
