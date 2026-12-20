@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/doubt.dart';
+import '../models/session.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/content_width.dart';
@@ -10,10 +11,16 @@ import '../widgets/queue_status_card.dart';
 import '../widgets/state_views.dart';
 
 class MyDoubtScreen extends StatefulWidget {
-  const MyDoubtScreen({super.key, required this.api, required this.doubt});
+  const MyDoubtScreen({
+    super.key,
+    required this.api,
+    required this.doubt,
+    this.session,
+  });
 
   final ApiService api;
   final Doubt doubt;
+  final Session? session;
 
   @override
   State<MyDoubtScreen> createState() => _MyDoubtScreenState();
@@ -39,6 +46,7 @@ class _MyDoubtScreenState extends State<MyDoubtScreen> {
   }
 
   Future<void> _refresh() async {
+    if (_refreshing || !mounted) return;
     setState(() => _refreshing = true);
     try {
       final doubt = await widget.api.getDoubt(_doubt.id);
@@ -75,6 +83,38 @@ class _MyDoubtScreenState extends State<MyDoubtScreen> {
         child: ListView(
           padding: const EdgeInsets.all(pagePadding),
           children: [
+            if (widget.session != null)
+              Card(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.session!.title,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onPrimaryContainer,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Mentor: ${widget.session!.mentorName}',
+                        style: TextStyle(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onPrimaryContainer,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (widget.session != null) const SizedBox(height: sectionGap),
             QueueStatusCard(doubt: _doubt, refreshing: _refreshing),
             if (_error != null) ...[
               const SizedBox(height: itemGap),

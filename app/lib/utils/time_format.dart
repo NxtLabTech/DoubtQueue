@@ -3,7 +3,9 @@ DateTime? parseApiDate(String? value) {
   if (value == null || value.isEmpty) {
     return null;
   }
-  return DateTime.tryParse('${value.replaceFirst(' ', 'T')}Z');
+  final normalized = value.replaceFirst(' ', 'T');
+  final hasTimeZone = RegExp(r'(?:Z|[+-]\d{2}:?\d{2})$').hasMatch(normalized);
+  return DateTime.tryParse(hasTimeZone ? normalized : '${normalized}Z');
 }
 
 String timeAgo(DateTime? time, {DateTime? now}) {

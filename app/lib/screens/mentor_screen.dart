@@ -31,15 +31,23 @@ class _MentorScreenState extends State<MentorScreen> {
   Doubt? _current;
   bool _loading = true;
   bool _busy = false;
+  bool _authRequired = false;
   String? _loadError;
   String? _actionError;
   String? _notice;
+  final _tokenController = TextEditingController();
 
   Session? get _selected {
     for (final session in _sessions) {
       if (session.id == _selectedId) return session;
     }
     return null;
+  }
+
+  @override
+  void dispose() {
+    _tokenController.dispose();
+    super.dispose();
   }
 
   @override
@@ -57,13 +65,20 @@ class _MentorScreenState extends State<MentorScreen> {
       await _loadSessions();
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _loadError = e.message);
+      setState(() {
+        _loadError = e.message;
+        _authRequired = e.statusCode == 401;
+      });
     }
     if (!mounted) return;
-    setState(() => _loading = false);
+    setState(() {
+      _loading = false;
+      if (_loadError == null) _authRequired = false;
+    });
   }
 
   Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _actionError = null;
@@ -73,7 +88,10 @@ class _MentorScreenState extends State<MentorScreen> {
       await action();
     } on ApiException catch (e) {
       if (!mounted) return;
-      setState(() => _actionError = e.message);
+      setState(() {
+        _actionError = e.message;
+        _authRequired = e.statusCode == 401;
+      });
     }
     if (!mounted) return;
     setState(() => _busy = false);
@@ -87,6 +105,11 @@ class _MentorScreenState extends State<MentorScreen> {
     setState(() {
       _sessions = sessions;
       _selectedId = stillOpen ? wanted : null;
+      if (!stillOpen) {
+        _current = null;
+        _queue = [];
+        _stats = {};
+      }
     });
     if (stillOpen) {
       await _loadDetails();
@@ -94,18 +117,31 @@ class _MentorScreenState extends State<MentorScreen> {
   }
 
   Future<void> _loadDetails() async {
-    final id = _selectedId!;
+    final id = _selectedId;
+    if (id == null) return;
     final queue = await widget.api.getQueue(id);
     final stats = await widget.api.getStats(id);
+    final current = await widget.api.getCurrentDoubt(id);
     if (!mounted) return;
     setState(() {
       _queue = queue;
       _stats = stats;
+      _current = current;
+      _authRequired = false;
     });
   }
 
   Future<void> _createSession(String title, String mentorName) async {
-    final session = await widget.api.createSession(title, mentorName);
+    final Session session;
+    try {
+      session = await widget.api.createSession(title, mentorName);
+    } on ApiException catch (e) {
+      if (mounted && e.statusCode == 401) {
+        setState(() => _authRequired = true);
+      }
+      rethrow;
+    }
+    if (!mounted) return;
     setState(() => _current = null);
     await _loadSessions(selectId: session.id);
   }
@@ -122,55 +158,99 @@ class _MentorScreenState extends State<MentorScreen> {
   }
 
   Future<void> _takeNext() async {
+    final sessionId = _selectedId;
+    if (sessionId == null || _current != null) return;
     await _run(() async {
-      final doubt = await widget.api.takeNext(_selectedId!);
-      setState(() => _current = doubt);
+      final doubt = await widget.api.takeNext(sessionId);
+      if (!mounted) return;
+      setState(() {
+        _current = doubt;
+        _notice = '${doubt.studentName} is now being helped.';
+      });
       await _loadDetails();
     });
   }
 
   Future<void> _markSolved() async {
-    final id = _current!.id;
+    final current = _current;
+    if (current == null) return;
     await _run(() async {
-      await widget.api.markSolved(id);
-      setState(() => _current = null);
+      await widget.api.markSolved(current.id);
+      if (!mounted) return;
+      setState(() {
+        _current = null;
+        _notice = 'Doubt marked as solved.';
+      });
       await _loadDetails();
     });
   }
 
   Future<void> _skip() async {
+    final current = _current;
+    if (current == null) return;
     final confirmed = await confirmAction(
       context,
       title: 'Skip this doubt?',
       message: 'The student will see that their doubt was skipped.',
       confirmLabel: 'Skip doubt',
     );
-    if (!confirmed) return;
+    if (!confirmed || !mounted) return;
 
-    final id = _current!.id;
     await _run(() async {
-      await widget.api.markSkipped(id);
-      setState(() => _current = null);
+      await widget.api.markSkipped(current.id);
+      if (!mounted) return;
+      setState(() {
+        _current = null;
+        _notice = 'Doubt marked as skipped.';
+      });
       await _loadDetails();
     });
   }
 
   Future<void> _closeSession() async {
+    final session = _selected;
+    final sessionId = _selectedId;
+    if (session == null || sessionId == null) return;
     final confirmed = await confirmAction(
       context,
       title: 'Close this session?',
       message: 'Students will not be able to join it any more.',
       confirmLabel: 'Close session',
     );
-    if (!confirmed) return;
+    if (!confirmed || !mounted) return;
 
-    final title = _selected?.title ?? 'Session';
+    final title = session.title;
     await _run(() async {
-      await widget.api.closeSession(_selectedId!);
-      _current = null;
+      await widget.api.closeSession(sessionId);
+      if (!mounted) return;
+      setState(() => _current = null);
       await _loadSessions();
+      if (!mounted) return;
       setState(() => _notice = '$title was closed.');
     });
+  }
+
+  Future<void> _submitMentorToken() async {
+    final token = _tokenController.text.trim();
+    if (_loading || token.isEmpty) return;
+    widget.api.setMentorToken(token);
+    setState(() {
+      _loading = true;
+      _loadError = null;
+      _actionError = null;
+    });
+    try {
+      await widget.api.verifyMentorToken();
+      if (!mounted) return;
+      await _loadFirstTime();
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = e.message;
+        _authRequired = e.statusCode == 401;
+      });
+    }
   }
 
   @override
@@ -194,7 +274,7 @@ class _MentorScreenState extends State<MentorScreen> {
     if (_loading) {
       return const LoadingView(message: 'Loading dashboard...');
     }
-    if (_loadError != null) {
+    if (_loadError != null && !_authRequired) {
       return ErrorView(message: _loadError!, onRetry: _loadFirstTime);
     }
 
@@ -218,11 +298,71 @@ class _MentorScreenState extends State<MentorScreen> {
           SuccessBanner(message: _notice!),
           const SizedBox(height: itemGap),
         ],
+        if (_authRequired) ...[
+          _buildMentorAccessCard(),
+          const SizedBox(height: itemGap),
+        ],
         const SizedBox(height: itemGap),
-        CreateSessionCard(onCreate: _createSession),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            initiallyExpanded: _selected == null,
+            maintainState: true,
+            title: const Text('Start a session'),
+            subtitle: Text(
+              _selected == null
+                  ? 'Create a new mentor queue'
+                  : 'Collapse this form while a session is open',
+            ),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: CreateSessionCard(onCreate: _createSession),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: sectionGap),
         ..._buildSessionSection(),
       ],
+    );
+  }
+
+  Widget _buildMentorAccessCard() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Mentor access',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            const Text('Enter the mentor token configured on the backend.'),
+            if (_loadError != null) ...[
+              const SizedBox(height: 12),
+              ErrorBanner(message: _loadError!),
+            ],
+            const SizedBox(height: 12),
+            TextField(
+              controller: _tokenController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Mentor token'),
+              onSubmitted: (_) => _submitMentorToken(),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _loading ? null : _submitMentorToken,
+                child: const Text('Continue'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../models/session.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/validators.dart';
+import '../utils/waiting_text.dart';
+import '../widgets/button_spinner.dart';
 import '../widgets/content_width.dart';
 import '../widgets/state_views.dart';
 import '../widgets/status_badge.dart';
@@ -24,6 +27,10 @@ class _JoinQueueScreenState extends State<JoinQueueScreen> {
   final _email = TextEditingController();
   final _topic = TextEditingController();
   final _question = TextEditingController();
+  final _nameFocus = FocusNode();
+  final _emailFocus = FocusNode();
+  final _topicFocus = FocusNode();
+  final _questionFocus = FocusNode();
   bool _submitting = false;
   String? _error;
 
@@ -33,11 +40,27 @@ class _JoinQueueScreenState extends State<JoinQueueScreen> {
     _email.dispose();
     _topic.dispose();
     _question.dispose();
+    _nameFocus.dispose();
+    _emailFocus.dispose();
+    _topicFocus.dispose();
+    _questionFocus.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_submitting) return;
+    if (!_formKey.currentState!.validate()) {
+      if (_name.text.trim().isEmpty) {
+        _nameFocus.requestFocus();
+      } else if (_validateEmail(_email.text) != null) {
+        _emailFocus.requestFocus();
+      } else if (_topic.text.trim().isEmpty) {
+        _topicFocus.requestFocus();
+      } else {
+        _questionFocus.requestFocus();
+      }
+      return;
+    }
 
     setState(() {
       _submitting = true;
@@ -56,7 +79,11 @@ class _JoinQueueScreenState extends State<JoinQueueScreen> {
       await Navigator.pushReplacement(
         context,
         MaterialPageRoute<void>(
-          builder: (_) => MyDoubtScreen(api: widget.api, doubt: doubt),
+          builder: (_) => MyDoubtScreen(
+            api: widget.api,
+            doubt: doubt,
+            session: widget.session,
+          ),
         ),
       );
     } on ApiException catch (e) {
@@ -69,7 +96,7 @@ class _JoinQueueScreenState extends State<JoinQueueScreen> {
   }
 
   String? _required(String? value, String message) {
-    return value == null || value.trim().isEmpty ? message : null;
+    return requiredText(value, message);
   }
 
   String? _validateEmail(String? value) {
@@ -77,7 +104,7 @@ class _JoinQueueScreenState extends State<JoinQueueScreen> {
     if (email.isEmpty) {
       return 'Enter your email address';
     }
-    if (!email.contains('@') || !email.contains('.')) {
+    if (!RegExp(r'^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$').hasMatch(email)) {
       return 'Enter a valid email address';
     }
     return null;
@@ -102,11 +129,7 @@ class _JoinQueueScreenState extends State<JoinQueueScreen> {
             FilledButton.icon(
               onPressed: _submitting ? null : _submit,
               icon: _submitting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const ButtonSpinner()
                   : const Icon(Icons.login),
               label: Text(_submitting ? 'Joining...' : 'Join queue'),
             ),
@@ -132,38 +155,48 @@ class _JoinQueueScreenState extends State<JoinQueueScreen> {
               const SizedBox(height: 16),
               TextFormField(
                 controller: _name,
+                focusNode: _nameFocus,
                 decoration: const InputDecoration(
                   labelText: 'Name',
                   prefixIcon: Icon(Icons.person_outline),
                 ),
                 textInputAction: TextInputAction.next,
+                onFieldSubmitted: (_) => _emailFocus.requestFocus(),
+                maxLength: 255,
                 validator: (value) => _required(value, 'Enter your name'),
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _email,
+                focusNode: _emailFocus,
                 decoration: const InputDecoration(
                   labelText: 'Email',
                   prefixIcon: Icon(Icons.mail_outline),
                 ),
                 keyboardType: TextInputType.emailAddress,
                 textInputAction: TextInputAction.next,
+                onFieldSubmitted: (_) => _topicFocus.requestFocus(),
+                maxLength: 255,
                 validator: _validateEmail,
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _topic,
+                focusNode: _topicFocus,
                 decoration: const InputDecoration(
                   labelText: 'Topic',
                   hintText: 'For example: Arrays',
                   prefixIcon: Icon(Icons.label_outline),
                 ),
                 textInputAction: TextInputAction.next,
+                onFieldSubmitted: (_) => _questionFocus.requestFocus(),
+                maxLength: 255,
                 validator: (value) => _required(value, 'Enter a topic'),
               ),
               const SizedBox(height: 16),
               TextFormField(
                 controller: _question,
+                focusNode: _questionFocus,
                 decoration: const InputDecoration(
                   labelText: 'Question',
                   hintText: 'Describe what you need help with',
@@ -171,6 +204,9 @@ class _JoinQueueScreenState extends State<JoinQueueScreen> {
                 ),
                 minLines: 3,
                 maxLines: 6,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _submit(),
+                maxLength: 2000,
                 validator: (value) => _required(value, 'Enter your question'),
               ),
             ],
@@ -218,7 +254,7 @@ class _SessionSummary extends StatelessWidget {
               style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
             ),
             Text(
-              '${session.waitingCount} waiting',
+              waitingText(session.waitingCount),
               style: TextStyle(color: theme.colorScheme.onPrimaryContainer),
             ),
           ],

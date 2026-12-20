@@ -19,7 +19,7 @@ class Doubt {
       id: json['id'] as int,
       sessionId: json['session_id'] as int,
       studentName: json['student_name'] as String,
-      studentEmail: json['student_email'] as String,
+      studentEmail: json['student_email'] as String? ?? '',
       topic: json['topic'] as String,
       question: json['question'] as String,
       status: json['status'] as String,
@@ -43,5 +43,6 @@ class Doubt {
   bool get isWaiting => status == 'WAITING';
   bool get isFinished => status == 'SOLVED' || status == 'SKIPPED';
 
-  int get studentsAhead => position == null ? 0 : position! - 1;
+  int get studentsAhead =>
+      position == null || position! <= 1 ? 0 : position! - 1;
 }

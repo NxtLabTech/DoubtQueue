@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/session.dart';
 import '../theme/app_theme.dart';
 import '../utils/time_format.dart';
+import '../utils/waiting_text.dart';
 import 'status_badge.dart';
 
 class SessionCard extends StatelessWidget {
@@ -87,12 +88,7 @@ class SessionCard extends StatelessWidget {
     );
   }
 
-  String _waitingText(int count) {
-    if (count == 0) {
-      return 'No students waiting';
-    }
-    return count == 1 ? '1 student waiting' : '$count students waiting';
-  }
+  String _waitingText(int count) => waitingText(count);
 }
 
 class _InfoRow extends StatelessWidget {

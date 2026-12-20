@@ -41,6 +41,7 @@ class _SessionListScreenState extends State<SessionListScreen> {
   }
 
   Future<void> _load() async {
+    if (_refreshing || !mounted) return;
     setState(() => _refreshing = true);
     try {
       final sessions = await widget.api.getSessions();
@@ -67,6 +68,7 @@ class _SessionListScreenState extends State<SessionListScreen> {
         builder: (_) => JoinQueueScreen(api: widget.api, session: session),
       ),
     );
+    if (!mounted) return;
     _load();
   }
 
@@ -75,6 +77,7 @@ class _SessionListScreenState extends State<SessionListScreen> {
       context,
       MaterialPageRoute<void>(builder: (_) => MentorScreen(api: widget.api)),
     );
+    if (!mounted) return;
     _load();
   }
 
