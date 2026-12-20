@@ -8,16 +8,68 @@ use PDO;
 
 class DatabaseSetup
 {
-    public function __construct(private PDO $pdo)
-    {
+    public function __construct(
+        private PDO $pdo,
+        private bool $seedSampleData = true
+    ) {
     }
 
     public function run(): void
     {
-        $this->createTables();
+        if ($this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+            $lock = $this->pdo->prepare('SELECT GET_LOCK(?, 10)');
+            $lock->execute(['doubtqueue_schema_setup']);
+            if ((int) $lock->fetchColumn() !== 1) {
+                throw new \RuntimeException('Unable to acquire the database setup lock');
+            }
+            try {
+                $this->setupIfNeeded();
+            } finally {
+                $this->pdo->query("SELECT RELEASE_LOCK('doubtqueue_schema_setup')");
+            }
+            return;
+        }
 
-        if ($this->isEmpty()) {
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try {
+            $this->setupIfNeeded();
+            $this->pdo->exec('COMMIT');
+        } catch (\Throwable $e) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    private function setupIfNeeded(): void
+    {
+        if ($this->tablesExist()) {
+            return;
+        }
+
+        $this->createTables();
+        if ($this->seedSampleData) {
             $this->insertSampleData();
+        }
+    }
+
+    public function tablesExist(): bool
+    {
+        $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+
+        try {
+            if ($driver === 'mysql') {
+                $this->pdo->query("SELECT 1 FROM sessions LIMIT 1");
+                return true;
+            }
+
+            $stmt = $this->pdo->query(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'"
+            );
+            return $stmt->fetchColumn() !== false;
+        } catch (\PDOException) {
+            return false;
         }
     }
 
@@ -27,14 +79,82 @@ class DatabaseSetup
         $file = $driver === 'mysql' ? 'schema-mysql.sql' : 'schema-sqlite.sql';
         $sql = (string) file_get_contents(dirname(__DIR__) . '/database/' . $file);
 
-        foreach (array_filter(array_map('trim', explode(';', $sql))) as $statement) {
+        foreach ($this->splitStatements($sql) as $statement) {
             $this->pdo->exec($statement);
         }
     }
 
-    private function isEmpty(): bool
+    private function splitStatements(string $sql): array
     {
-        return (int) $this->pdo->query('SELECT COUNT(*) FROM sessions')->fetchColumn() === 0;
+        $statements = [];
+        $buffer = '';
+        $quote = null;
+        $lineComment = false;
+        $blockComment = false;
+        $length = strlen($sql);
+
+        for ($i = 0; $i < $length; $i++) {
+            $char = $sql[$i];
+            $next = $sql[$i + 1] ?? '';
+
+            if ($lineComment) {
+                if ($char === "\n") {
+                    $lineComment = false;
+                    $buffer .= "\n";
+                }
+                continue;
+            }
+            if ($blockComment) {
+                if ($char === '*' && $next === '/') {
+                    $blockComment = false;
+                    $i++;
+                }
+                continue;
+            }
+            if ($quote !== null) {
+                $buffer .= $char;
+                if ($char === $quote) {
+                    if ($next === $quote) {
+                        $buffer .= $next;
+                        $i++;
+                    } else {
+                        $quote = null;
+                    }
+                } elseif ($char === '\\' && $next !== '') {
+                    $buffer .= $next;
+                    $i++;
+                }
+                continue;
+            }
+            if (($char === '-' && $next === '-') || $char === '#') {
+                $lineComment = true;
+                $buffer .= ' ';
+                if ($char === '-') $i++;
+                continue;
+            }
+            if ($char === '/' && $next === '*') {
+                $blockComment = true;
+                $buffer .= ' ';
+                $i++;
+                continue;
+            }
+            if ($char === "'" || $char === '"' || $char === '`') {
+                $quote = $char;
+                $buffer .= $char;
+                continue;
+            }
+            if ($char === ';') {
+                $statement = trim($buffer);
+                if ($statement !== '') $statements[] = $statement;
+                $buffer = '';
+                continue;
+            }
+            $buffer .= $char;
+        }
+
+        $statement = trim($buffer);
+        if ($statement !== '') $statements[] = $statement;
+        return $statements;
     }
 
     private function insertSampleData(): void
