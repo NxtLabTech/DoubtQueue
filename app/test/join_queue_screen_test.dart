@@ -41,6 +41,14 @@ Future<void> submit(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+bool fieldHasFocus(WidgetTester tester, Finder field) {
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText),
+  );
+  return tester.widget<EditableText>(editable).focusNode.hasFocus;
+}
+
 void main() {
   testWidgets('shows validation messages for an empty form', (tester) async {
     await pumpJoin(tester);
@@ -64,6 +72,35 @@ void main() {
     await submit(tester);
 
     expect(find.text('Enter a valid email address'), findsOneWidget);
+  });
+
+  testWidgets('focuses the first invalid field after submission', (
+    tester,
+  ) async {
+    await pumpJoin(tester);
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(1), 'asha@example.com');
+    await tester.enterText(fields.at(2), 'Arrays');
+    await tester.enterText(fields.at(3), 'How do loops work?');
+
+    await submit(tester);
+
+    expect(fieldHasFocus(tester, fields.at(0)), isTrue);
+  });
+
+  testWidgets('focuses an invalid email even when it contains an at sign', (
+    tester,
+  ) async {
+    await pumpJoin(tester);
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Asha');
+    await tester.enterText(fields.at(1), 'asha@example');
+    await tester.enterText(fields.at(2), 'Arrays');
+    await tester.enterText(fields.at(3), 'How do loops work?');
+
+    await submit(tester);
+
+    expect(fieldHasFocus(tester, fields.at(1)), isTrue);
   });
 
   testWidgets('joining opens the my doubt screen with the queue position', (

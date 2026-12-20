@@ -15,6 +15,13 @@ void main() {
     expect(parseApiDate('not a date'), isNull);
   });
 
+  test('parseApiDate preserves explicit timezone offsets', () {
+    final date = parseApiDate('2026-01-05 10:30:00+05:30');
+
+    expect(date, DateTime.parse('2026-01-05T10:30:00+05:30'));
+    expect(date!.toUtc(), DateTime.utc(2026, 1, 5, 5));
+  });
+
   test('timeAgo describes minutes, hours and days', () {
     final now = DateTime.utc(2026, 1, 5, 12);
 

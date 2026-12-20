@@ -30,6 +30,14 @@ Future<void> selectSession(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+bool fieldHasFocus(WidgetTester tester, Finder field) {
+  final editable = find.descendant(
+    of: field,
+    matching: find.byType(EditableText),
+  );
+  return tester.widget<EditableText>(editable).focusNode.hasFocus;
+}
+
 void main() {
   testWidgets('shows an empty state and the start form without sessions', (
     tester,
@@ -55,6 +63,72 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Start a session'), findsOneWidget);
+  });
+
+  testWidgets('asks for a mentor token after an unauthorized response', (
+    tester,
+  ) async {
+    final backend = FakeBackend()..requireMentorToken = true;
+    await pumpMentor(tester, backend);
+
+    await selectSession(tester);
+    expect(find.text('Mentor access'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'wrong-token');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Unauthorized'), findsWidgets);
+
+    await tester.enterText(find.byType(TextField), 'mentor-secret');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mentor access'), findsNothing);
+    expect(find.text('Statistics'), findsOneWidget);
+  });
+
+  testWidgets('verifies a token when there are no open sessions', (
+    tester,
+  ) async {
+    final backend = FakeBackend(sessions: [])..requireMentorToken = true;
+    await pumpMentor(tester, backend);
+
+    final fields = find.byType(TextFormField);
+    await tester.enterText(fields.at(0), 'Test session');
+    await tester.enterText(fields.at(1), 'Mentor');
+    await tester.tap(find.text('Start session'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mentor access'), findsOneWidget);
+    final tokenField = find.byWidgetPredicate(
+      (widget) =>
+          widget is TextField && widget.decoration?.labelText == 'Mentor token',
+    );
+    await tester.enterText(tokenField, 'wrong-token');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mentor access'), findsOneWidget);
+    expect(find.textContaining('Unauthorized'), findsWidgets);
+
+    await tester.enterText(tokenField, 'mentor-secret');
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mentor access'), findsNothing);
+    expect(find.text('No open sessions'), findsOneWidget);
+  });
+
+  testWidgets('keyboard submit focuses the first invalid session field', (
+    tester,
+  ) async {
+    await pumpMentor(tester, FakeBackend(sessions: []));
+    final fields = find.byType(TextFormField);
+    await tester.tap(fields.at(1));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+
+    expect(fieldHasFocus(tester, fields.at(0)), isTrue);
   });
 
   testWidgets('shows statistics and the waiting queue for a session', (

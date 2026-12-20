@@ -12,6 +12,7 @@ class FakeBackend {
   final List<Map<String, dynamic>> sessions;
   final List<Map<String, dynamic>> doubts = [];
   bool failRequests = false;
+  bool requireMentorToken = false;
 
   static Map<String, dynamic> openSession(
     int id,
@@ -74,7 +75,7 @@ class FakeBackend {
     return {...session, 'waiting_count': waiting};
   }
 
-  http.Response _json(Object body, [int status = 200]) {
+  http.Response _json(Object? body, [int status = 200]) {
     return http.Response(jsonEncode(body), status);
   }
 
@@ -85,6 +86,17 @@ class FakeBackend {
 
     final path = request.url.path;
     final method = request.method;
+    final mentorOnly =
+        (path == '/api/sessions' && method == 'POST') ||
+        (path == '/api/mentor/verify' && method == 'GET') ||
+        RegExp(r'^/api/sessions/\d+/(queue|stats|next|current|close)$')
+            .hasMatch(path) ||
+        RegExp(r'^/api/doubts/\d+/(solved|skipped)$').hasMatch(path);
+    if (requireMentorToken &&
+        mentorOnly &&
+        request.headers['Authorization'] != 'Bearer mentor-secret') {
+      return _json({'status': 401, 'message': 'Unauthorized'}, 401);
+    }
 
     if (path == '/api/sessions' && method == 'GET') {
       final status = request.url.queryParameters['status'];
@@ -102,9 +114,12 @@ class FakeBackend {
       sessions.add(session);
       return _json(_sessionJson(session), 201);
     }
+    if (path == '/api/mentor/verify' && method == 'GET') {
+      return _json({'authenticated': true});
+    }
 
     final sessionMatch = RegExp(
-      r'^/api/sessions/(\d+)/(doubts|queue|stats|next|close)$',
+      r'^/api/sessions/(\d+)/(doubts|queue|stats|next|current|close)$',
     ).firstMatch(path);
     if (sessionMatch != null) {
       return _handleSession(
@@ -140,7 +155,10 @@ class FakeBackend {
         doubt['question'] = body['question'];
         return _json(_withPosition(doubt), 201);
       case 'queue':
-        return _json(_doubtsOf(id, 'WAITING'));
+        return _json(_doubtsOf(id, 'WAITING').map(_withPosition).toList());
+      case 'current':
+        final active = _doubtsOf(id, 'IN_PROGRESS');
+        return _json(active.isEmpty ? null : _withPosition(active.first));
       case 'stats':
         return _json({
           for (final s in ['WAITING', 'IN_PROGRESS', 'SOLVED', 'SKIPPED'])
