@@ -26,8 +26,9 @@ class DoubtServiceTest extends TestCase
         (new DatabaseSetup($pdo))->createTables();
 
         $sessionRepository = new SessionRepository($pdo);
-        $this->sessions = new SessionService($sessionRepository);
-        $this->doubts = new DoubtService(new DoubtRepository($pdo), $sessionRepository);
+        $doubtRepository = new DoubtRepository($pdo);
+        $this->sessions = new SessionService($sessionRepository, $doubtRepository);
+        $this->doubts = new DoubtService($doubtRepository, $sessionRepository);
     }
 
     public function testJoiningOpenSessionWorks(): void
@@ -69,6 +70,53 @@ class DoubtServiceTest extends TestCase
         $this->expectException(ValidationException::class);
 
         $this->doubts->join($session['id'], ['student_email' => 'not-an-email'] + $this->validData());
+    }
+
+    public function testQueueIncludesPositions(): void
+    {
+        $session = $this->sessions->create(['title' => 'PHP', 'mentor_name' => 'Priya']);
+        $this->doubts->join($session['id'], $this->validData());
+        $this->doubts->join($session['id'], ['student_name' => 'Ben'] + $this->validData());
+
+        $queue = $this->doubts->queue($session['id']);
+
+        $this->assertSame([1, 2], array_column($queue, 'position'));
+    }
+
+    public function testNextRejectsClosedSession(): void
+    {
+        $session = $this->sessions->create(['title' => 'PHP', 'mentor_name' => 'Priya']);
+        $this->sessions->close($session['id']);
+
+        $this->expectException(SessionClosedException::class);
+        $this->doubts->next($session['id']);
+    }
+
+    public function testNextRejectsWhenAnotherDoubtIsInProgress(): void
+    {
+        $session = $this->sessions->create(['title' => 'PHP', 'mentor_name' => 'Priya']);
+        $this->doubts->join($session['id'], $this->validData());
+        $this->doubts->join($session['id'], ['student_name' => 'Ben'] + $this->validData());
+        $this->doubts->next($session['id']);
+
+        $this->expectException(ValidationException::class);
+        $this->doubts->next($session['id']);
+    }
+
+    public function testCurrentReturnsActiveDoubt(): void
+    {
+        $session = $this->sessions->create(['title' => 'PHP', 'mentor_name' => 'Priya']);
+        $doubt = $this->doubts->join($session['id'], $this->validData());
+        $this->doubts->next($session['id']);
+
+        $this->assertSame($doubt['id'], $this->doubts->current($session['id'])['id']);
+    }
+
+    public function testCurrentReturnsNullWhenNoDoubtIsActive(): void
+    {
+        $session = $this->sessions->create(['title' => 'PHP', 'mentor_name' => 'Priya']);
+
+        $this->assertNull($this->doubts->current($session['id']));
     }
 
     public function testNextTakesOldestWaitingDoubt(): void
@@ -116,6 +164,14 @@ class DoubtServiceTest extends TestCase
         $this->expectException(NotFoundException::class);
 
         $this->doubts->get(999);
+    }
+
+    public function testPublicDoubtResponseOmitsEmail(): void
+    {
+        $session = $this->sessions->create(['title' => 'PHP', 'mentor_name' => 'Priya']);
+        $doubt = $this->doubts->join($session['id'], $this->validData());
+
+        $this->assertArrayNotHasKey('student_email', $this->doubts->get($doubt['id']));
     }
 
     private function validData(): array

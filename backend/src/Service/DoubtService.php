@@ -20,54 +20,83 @@ class DoubtService
 
     public function join(int $sessionId, array $data): array
     {
-        $session = $this->findSession($sessionId);
-
-        if ($session['status'] !== SessionStatus::Open->value) {
-            throw new SessionClosedException("Session with id $sessionId is closed");
-        }
-
-        $email = $this->requiredText($data, 'student_email', 255);
+        $email = TextValidator::required($data, 'student_email', 255);
 
         if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             throw new ValidationException('student_email must be a valid email address');
         }
 
-        $doubt = $this->doubts->save(
-            $sessionId,
-            $this->requiredText($data, 'student_name', 255),
-            $email,
-            $this->requiredText($data, 'topic', 255),
-            $this->requiredText($data, 'question', 2000),
-            gmdate('Y-m-d H:i:s')
-        );
+        $doubt = $this->sessions->transaction(function () use ($sessionId, $data, $email): array {
+            $session = $this->sessions->lock($sessionId);
+            if ($session === null) {
+                throw new NotFoundException("Session with id $sessionId not found");
+            }
+            if ($session['status'] !== SessionStatus::Open->value) {
+                throw new SessionClosedException("Session with id $sessionId is closed");
+            }
+
+            return $this->doubts->save(
+                $sessionId,
+                TextValidator::required($data, 'student_name', 255),
+                $email,
+                TextValidator::required($data, 'topic', 255),
+                TextValidator::required($data, 'question', 2000),
+                gmdate('Y-m-d H:i:s')
+            );
+        });
 
         return $this->withPosition($doubt);
     }
 
     public function get(int $id): array
     {
-        return $this->withPosition($this->findDoubt($id));
+        $doubt = $this->withPosition($this->findDoubt($id));
+        unset($doubt['student_email']);
+
+        return $doubt;
     }
 
     public function queue(int $sessionId): array
     {
         $this->findSession($sessionId);
 
-        return $this->doubts->findWaiting($sessionId);
+        return $this->doubts->findWaitingWithPositions($sessionId);
+    }
+
+    public function current(int $sessionId): ?array
+    {
+        $this->findSession($sessionId);
+        $doubt = $this->doubts->findInProgress($sessionId);
+
+        return $doubt === null ? null : $this->withPosition($doubt);
     }
 
     public function next(int $sessionId): array
     {
-        $this->findSession($sessionId);
-        $doubt = $this->doubts->findOldestWaiting($sessionId);
+        return $this->sessions->transaction(function () use ($sessionId): array {
+            $session = $this->sessions->lock($sessionId);
+            if ($session === null) {
+                throw new NotFoundException("Session with id $sessionId not found");
+            }
+            if ($session['status'] !== SessionStatus::Open->value) {
+                throw new SessionClosedException("Session with id $sessionId is closed");
+            }
+            if ($this->doubts->findInProgress($sessionId) !== null) {
+                throw new ValidationException(
+                    "Session with id $sessionId already has a doubt in progress"
+                );
+            }
 
-        if ($doubt === null) {
-            throw new NotFoundException("Session with id $sessionId has no waiting doubts");
-        }
+            $doubt = $this->doubts->findOldestWaiting($sessionId);
+            if ($doubt === null) {
+                throw new NotFoundException("Session with id $sessionId has no waiting doubts");
+            }
+            if (!$this->doubts->markStarted($doubt['id'], gmdate('Y-m-d H:i:s'))) {
+                throw new ValidationException('The waiting queue changed. Please try again');
+            }
 
-        $this->doubts->markStarted($doubt['id'], gmdate('Y-m-d H:i:s'));
-
-        return $this->get($doubt['id']);
+            return $this->withPosition($this->findDoubt($doubt['id']));
+        });
     }
 
     public function markSolved(int $id): array
@@ -97,13 +126,21 @@ class DoubtService
     {
         $doubt = $this->findDoubt($id);
 
-        if ($doubt['status'] !== DoubtStatus::InProgress->value) {
-            throw new ValidationException('Only a doubt that is in progress can be finished');
-        }
+        return $this->sessions->transaction(function () use ($id, $status, $doubt): array {
+            $sessionId = $doubt['session_id'];
+            if ($this->sessions->lock($sessionId) === null) {
+                throw new NotFoundException("Session with id $sessionId not found");
+            }
+            $current = $this->findDoubt($id);
+            if ($current['status'] !== DoubtStatus::InProgress->value) {
+                throw new ValidationException('Only a doubt that is in progress can be finished');
+            }
+            if (!$this->doubts->markFinished($id, $status->value, gmdate('Y-m-d H:i:s'))) {
+                throw new ValidationException('This doubt has already been finished');
+            }
 
-        $this->doubts->markFinished($id, $status->value, gmdate('Y-m-d H:i:s'));
-
-        return $this->get($id);
+            return $this->findDoubt($id);
+        });
     }
 
     private function findSession(int $id): array
@@ -136,19 +173,4 @@ class DoubtService
         return $doubt;
     }
 
-    private function requiredText(array $data, string $field, int $maxLength): string
-    {
-        $value = $data[$field] ?? null;
-        $value = is_string($value) ? trim($value) : '';
-
-        if ($value === '') {
-            throw new ValidationException("$field is required");
-        }
-
-        if (mb_strlen($value) > $maxLength) {
-            throw new ValidationException("$field must be $maxLength characters or fewer");
-        }
-
-        return $value;
-    }
 }
