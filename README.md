@@ -2,7 +2,15 @@
 
 DoubtQueue is a small app for mentor office hours. A mentor opens a session, students join the queue with their question, and the mentor takes the students one by one.
 
-Students can see their position in the queue and whether their doubt was solved or skipped. There is no login.
+Students can see their position in the queue and whether their doubt was solved or skipped. Student accounts are not required. Mentor actions use a shared bearer token in production.
+
+## Features
+
+- Mentors can create, select, and close office-hour sessions
+- Students can join a session and track their queue position
+- Mentors can take the oldest student, then mark doubts solved or skipped
+- Waiting and in-progress doubts are automatically skipped when their session closes
+- The interface adapts to desktop and mobile widths and enlarged text
 
 ## Technology
 
@@ -25,6 +33,8 @@ composer start
 ```
 
 The API runs at `http://localhost:8000`. On the first request it creates the SQLite database at `backend/data/doubtqueue.sqlite` and adds sample data. The database file is ignored by Git.
+
+The default CORS allowlist includes `http://localhost:5000` and `http://127.0.0.1:5000`. If Flutter Web starts on another port, add the exact origin to `CORS_ORIGINS`.
 
 ## Flutter setup
 
@@ -60,6 +70,16 @@ The phone and the computer must be on the same network. Start the backend so it 
 php -S 0.0.0.0:8000 -t public public/index.php
 ```
 
+### Production deployment
+
+Set `APP_ENV=production` and configure a long, unique `MENTOR_API_TOKEN` on the backend. Requests that create or manage sessions, read the mentor queue, or change doubt status require `Authorization: Bearer <token>`. Enter the token in the mentor dashboard; it remains in memory only and is not embedded in the app. Do not commit the token or put it in `--dart-define`.
+
+Set `CORS_ORIGINS` to a comma-separated list of exact frontend origins (including scheme and port), for example `https://queue.example.com`. The default only allows the local Flutter web development origins. Serve the backend over HTTPS and build the app with `--dart-define=API_BASE_URL=https://api.example.com`; release builds reject non-HTTPS API URLs.
+
+The shared token protects mentor operations, but it does not create per-mentor accounts or identify students. Student joining and reading an individual doubt remain public; the individual doubt response does not expose the student's email address. Use HTTPS and deploy only in a trusted environment.
+
+To sign an Android release, create `app/android/key.properties` locally with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. The file and Android keystores are ignored by Git. Without this file, release builds are not signed with the debug key.
+
 ## Running tests
 
 ```
@@ -82,7 +102,9 @@ flutter test
 | POST | `/api/sessions/{id}/doubts` | Join a session (`student_name`, `student_email`, `topic`, `question`) |
 | GET | `/api/sessions/{id}/queue` | Waiting doubts, oldest first |
 | POST | `/api/sessions/{id}/next` | Take the oldest waiting doubt |
+| GET | `/api/sessions/{id}/current` | Get the active doubt |
 | GET | `/api/sessions/{id}/stats` | Doubt counts by status |
+| GET | `/api/mentor/verify` | Verify mentor token |
 | GET | `/api/doubts/{id}` | Get one doubt, with `position` while it is waiting |
 | PATCH | `/api/doubts/{id}/solved` | Mark an in-progress doubt as solved |
 | PATCH | `/api/doubts/{id}/skipped` | Mark an in-progress doubt as skipped |
@@ -95,6 +117,8 @@ Errors are returned as JSON:
   "message": "Session with id 9 not found"
 }
 ```
+
+In production, mentor-only endpoints are session creation/close, queue/current/stats reads, taking the next doubt, and marking doubts solved or skipped. They require the configured bearer token. Session listing/details, student joining, and an individual doubt's public status remain unauthenticated.
 
 ## MySQL (optional)
 
@@ -117,11 +141,15 @@ MySQL support is optional and has not been tested locally. The tests use SQLite 
 
 ## Troubleshooting
 
-- **The app shows "Could not reach the server":** check that the backend is running and that `API_BASE_URL` points to it.
-- **Android emulator cannot connect:** use `http://10.0.2.2:8000`, not `localhost`.
-- **`composer install` says the zip extension is missing:** enable `extension=zip` in `php.ini`.
-- **"could not find driver":** enable `extension=pdo_sqlite` in `php.ini`.
-- **Sample data is wrong:** stop the backend and delete `backend/data/doubtqueue.sqlite`. It is created again on the next start.
+| Symptom | What to check |
+| --- | --- |
+| The app shows "Could not reach the server" | Make sure the backend is running and `API_BASE_URL` points to the correct address. |
+| Android emulator cannot connect | Use `http://10.0.2.2:8000`, not `localhost`. |
+| A real phone cannot connect | Put the phone and computer on the same network, use the computer's LAN IP, and start PHP with `-S 0.0.0.0:8000`. |
+| `composer install` says the zip extension is missing | Enable `extension=zip` in `php.ini`, then restart the terminal. |
+| PHP reports "could not find driver" | Enable `extension=pdo_sqlite` in `php.ini`. |
+| Requests stay on a loading spinner | Requests time out after 15 seconds. Check backend logs and network access, then retry. |
+| Sample data is wrong | Stop the backend and remove `backend/data/doubtqueue.sqlite`; it is recreated on the next start. |
 
 ## Contributing
 
