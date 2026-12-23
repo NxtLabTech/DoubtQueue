@@ -87,6 +87,14 @@ class CorsTest extends TestCase
         $this->assertCorsHeaders($response['headers']);
     }
 
+    public function testValidationErrorHasCorsHeaders(): void
+    {
+        $response = $this->request('POST', '/api/sessions', '{}');
+
+        $this->assertSame(400, $response['status']);
+        $this->assertCorsHeaders($response['headers']);
+    }
+
     private function assertCorsHeaders(array $headers): void
     {
         $this->assertSame('*', $headers['access-control-allow-origin'] ?? null);
@@ -97,17 +105,23 @@ class CorsTest extends TestCase
     /**
      * @return array{status: int, headers: array<string, string>, body: string}
      */
-    private function request(string $method, string $path): array
+    private function request(string $method, string $path, string $body = ''): array
     {
         // ignore_errors keeps the headers and body of 4xx responses.
         $context = stream_context_create([
-            'http' => ['method' => $method, 'ignore_errors' => true, 'timeout' => 5],
+            'http' => [
+                'method' => $method,
+                'header' => 'Content-Type: application/json',
+                'content' => $body,
+                'ignore_errors' => true,
+                'timeout' => 5,
+            ],
         ]);
         $stream = fopen('http://' . self::HOST . ':' . self::$port . $path, 'r', false, $context);
         $this->assertNotFalse($stream, "Request failed: $method $path");
 
         $lines = stream_get_meta_data($stream)['wrapper_data'];
-        $body = (string) stream_get_contents($stream);
+        $responseBody = (string) stream_get_contents($stream);
         fclose($stream);
 
         $status = (int) explode(' ', array_shift($lines))[1];
@@ -118,7 +132,7 @@ class CorsTest extends TestCase
             $headers[strtolower($name)] = trim($value);
         }
 
-        return ['status' => $status, 'headers' => $headers, 'body' => $body];
+        return ['status' => $status, 'headers' => $headers, 'body' => $responseBody];
     }
 
     private static function findFreePort(): int
