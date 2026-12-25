@@ -113,7 +113,7 @@ Create the `doubtqueue` database first. The tables are created on the first requ
 
 The defaults above are for local development only. Use your own credentials and never commit them.
 
-MySQL support is optional and has not been tested locally. The tests use SQLite only.
+MySQL support is optional and has not been tested locally. The tests use SQLite only. MySQL enforces the `CHECK` constraints on status columns starting in version 8.0.16.
 
 ## Troubleshooting
 
@@ -121,7 +121,7 @@ MySQL support is optional and has not been tested locally. The tests use SQLite 
 - **Android emulator cannot connect:** use `http://10.0.2.2:8000`, not `localhost`.
 - **`composer install` says the zip extension is missing:** enable `extension=zip` in `php.ini`.
 - **"could not find driver":** enable `extension=pdo_sqlite` in `php.ini`.
-- **Sample data is wrong:** stop the backend and delete `backend/data/doubtqueue.sqlite`. It is created again on the next start.
+- **Sample data is wrong or schema constraints are missing:** stop the backend and delete `backend/data/doubtqueue.sqlite`. It is created again with the latest schema on the next start.
 
 ## Contributing
 
