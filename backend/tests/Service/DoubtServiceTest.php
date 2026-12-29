@@ -2,18 +2,18 @@
 
 declare(strict_types=1);
 
-namespace DoubtQueueTestsService;
+namespace DoubtQueue\Tests\Service;
 
-use DoubtQueueDatabase;
-use DoubtQueueDatabaseSetup;
-use DoubtQueueExceptionNotFoundException;
-use DoubtQueueExceptionSessionClosedException;
-use DoubtQueueExceptionValidationException;
-use DoubtQueueRepositoryDoubtRepository;
-use DoubtQueueRepositorySessionRepository;
-use DoubtQueueServiceDoubtService;
-use DoubtQueueServiceSessionService;
-use PHPUnitFrameworkTestCase;
+use DoubtQueue\Database;
+use DoubtQueue\DatabaseSetup;
+use DoubtQueue\Exception\NotFoundException;
+use DoubtQueue\Exception\SessionClosedException;
+use DoubtQueue\Exception\ValidationException;
+use DoubtQueue\Repository\DoubtRepository;
+use DoubtQueue\Repository\SessionRepository;
+use DoubtQueue\Service\DoubtService;
+use DoubtQueue\Service\SessionService;
+use PHPUnit\Framework\TestCase;
 
 class DoubtServiceTest extends TestCase
 {
