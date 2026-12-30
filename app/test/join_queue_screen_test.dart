@@ -53,19 +53,44 @@ void main() {
     expect(find.text('Enter your question'), findsOneWidget);
   });
 
-  testWidgets('rejects an email without an at sign', (tester) async {
-    await pumpJoin(tester);
-    await fillForm(tester);
-    await tester.enterText(
-      find.byType(TextFormField).at(1),
-      'asha.example.com',
-    );
+  for (final email in [
+    'a@b.',
+    '@example.com',
+    'a@',
+    'a b@example.com',
+    'asha.example.com',
+    '.@@',
+  ]) {
+    testWidgets('rejects invalid email: $email', (tester) async {
+      await pumpJoin(tester);
+      await fillForm(tester);
 
-    await submit(tester);
+      await tester.enterText(find.byType(TextFormField).at(1), email);
 
-    expect(find.text('Enter a valid email address'), findsOneWidget);
-  });
+      await submit(tester);
 
+      expect(find.text('Enter a valid email address'), findsOneWidget);
+    });
+  }
+
+  for (final email in [
+    'asha@example.com',
+    'first.last+tag@sub.example.co.in',
+    '  asha@example.com  ',
+  ]) {
+    testWidgets('accepts valid email: $email', (tester) async {
+      await pumpJoin(tester);
+      await fillForm(tester);
+
+      await tester.enterText(find.byType(TextFormField).at(1), email);
+
+      await submit(tester);
+
+      expect(find.text('My doubt'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
   testWidgets('joining opens the my doubt screen with the queue position', (
     tester,
   ) async {

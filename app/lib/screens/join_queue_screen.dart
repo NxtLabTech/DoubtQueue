@@ -74,12 +74,19 @@ class _JoinQueueScreenState extends State<JoinQueueScreen> {
 
   String? _validateEmail(String? value) {
     final email = value?.trim() ?? '';
+
     if (email.isEmpty) {
       return 'Enter your email address';
     }
-    if (!email.contains('@') || !email.contains('.')) {
+
+    final emailRegex = RegExp(
+      r'^[^@\s.]+(?:\.[^@\s.]+)*@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$',
+    );
+
+    if (!emailRegex.hasMatch(email)) {
       return 'Enter a valid email address';
     }
+
     return null;
   }
 
