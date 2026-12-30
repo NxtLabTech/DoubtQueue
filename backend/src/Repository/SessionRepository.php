@@ -48,8 +48,31 @@ class SessionRepository
 
     public function close(int $id, string $closedAt): void
     {
-        $this->pdo->prepare('UPDATE sessions SET status = ?, closed_at = ? WHERE id = ?')
-            ->execute(['CLOSED', $closedAt, $id]);
+        $this->pdo->beginTransaction();
+
+        try {
+            $stmt = $this->pdo->prepare(
+                'UPDATE sessions SET status = ?, closed_at = ?
+                 WHERE id = ? AND status = ?'
+            );
+
+            $stmt->execute(['CLOSED', $closedAt, $id, 'OPEN']);
+
+            if ($stmt->rowCount() > 0) {
+                $this->pdo->prepare(
+                    'UPDATE doubts SET status = ?, finished_at = ?
+                     WHERE session_id = ? AND status = ?'
+                )->execute(['SKIPPED', $closedAt, $id, 'WAITING']);
+            }
+
+            $this->pdo->commit();
+        } catch (\Throwable $exception) {
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+
+            throw $exception;
+        }
     }
 
     private function format(array $row): array
