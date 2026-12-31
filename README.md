@@ -123,6 +123,32 @@ MySQL support is optional and has not been tested locally. The tests use SQLite 
 - **"could not find driver":** enable `extension=pdo_sqlite` in `php.ini`.
 - **Sample data is wrong:** stop the backend and delete `backend/data/doubtqueue.sqlite`. It is created again on the next start.
 
+- **"Failed to establish connection with the application instance in Chrome":** Flutter may not connect to Chrome's debug port. Stop Flutter with `Ctrl+C` and run:
+  ```bash
+  flutter run -d web-server --web-port 8081
+  ```
+  Open `http://localhost:8081` in your browser.
+
+- **"Address already in use":** Another process is using port 8000.
+  - Stop the other server with `Ctrl+C` in its terminal, or use another port from the backend folder:
+    ```bash
+    php -S localhost:8001 -t public public/index.php
+    ```
+  - For the alternative port, run Flutter with:
+    ```bash
+    flutter run --dart-define=API_BASE_URL=http://localhost:8001
+    ```
+
+- **"Could not reach the server. Check that the backend is running." on a real phone:** The phone may be on a different network, or the firewall may block the connection.
+  - Connect the phone and computer to the same Wi-Fi network.
+  - Run `ipconfig` on Windows and find the computer's local IPv4 address.
+  - From the backend folder, run:
+    ```bash
+    php -S 0.0.0.0:8000 -t public public/index.php
+    ```
+  - Set `API_BASE_URL` to `http://YOUR_LOCAL_IP:8000`, using the computer's actual IPv4 address.
+  - Check that the firewall allows the connection on the private network.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
