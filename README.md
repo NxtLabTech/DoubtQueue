@@ -89,6 +89,19 @@ flutter test
 
 Errors are returned as JSON:
 
+### Example `curl` requests
+
+Create a session:
+
+```bash
+curl -X POST http://localhost:8000/api/sessions \
+  -H "Content-Type: application/json" \
+  -d '{"title": "DSA Office Hours", "mentor_name": "Asha"}'
+
+curl -X POST http://localhost:8000/api/sessions/1/doubts \
+  -H "Content-Type: application/json" \
+  -d '{"student_name": "Rohan", "student_email": "rohan@example.com", "topic": "Recursion", "question": "How do I trace base cases?"}'
+
 ```
 {
   "status": 404,
